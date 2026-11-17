@@ -1,0 +1,19 @@
+{
+  "name": "illustrator-bridge",
+  "version": "1.2.1",
+  "description": "MCP bridge for Adobe Illustrator — 從表單／截圖批次產生命名好的工作區域",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "smoke": "node tests/smoke.js",
+    "test:unit": "node tests/unit.js",
+    "check": "node scripts/cli.js check",
+    "test:check": "node tests/check.js",
+    "test:scripts": "node tests/scripts.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  }
+}
