@@ -1,11 +1,11 @@
 ---
 name: illustrator
-description: 操作 Adobe Illustrator 前呼叫（illustrator-bridge MCP、execute_jsx／ExtendScript、改 .ai 工作檔、寫或跑 .jsx 指令檔、Illustrator 封面與刀模完稿）：本機踩過的坑、使用者的工作守則、現成指令碼與印刷判斷。
+description: 操作 Adobe Illustrator 前呼叫：改 .ai 工作檔、工作區域、刀模、封面、名片、黑稿與特別色完稿、寫或跑 .jsx 指令碼（illustrator-bridge、execute_jsx）、影像描圖、輸出 JPG／PNG、長圖切片、多張版面建置。含本機踩坑、工作守則、現成指令碼與範本、印刷判斷。
 ---
 
 # Illustrator 工作手冊（本地知識）
 
-> 這份只寫本機踩過的坑與使用者的規矩。**ExtendScript API 細節（物件模型、單位、色彩、文字、匯出選項）查 `adobe-illustrator-scripting` skill**；交印流程走另一套 print-prepress 工具（沒有隨這個 repo 附上）。括號內是出處（檔案＋日期，年份都是 2026）。
+> 這份只寫本機踩過的坑與使用者的規矩，Illustrator 工作以這份為準。**ExtendScript API 細節（物件模型、單位、色彩、文字、匯出選項）查 `adobe-illustrator-scripting` skill**，但它有三個缺口要回來查這份：沒有中文編碼與 UTF-8 BOM、工作區域只有 `artboards.add()` 十幾行（批次建立、命名、排列看 `create_artboards`）、沒有 `selectObjectsOnActiveArtboard` 與「把工作區域當單位」的做法（`references/bridge.md` 末節）；它的範例 jsx 含 alert，不能直接丟進 execute_jsx。交印流程（封面完稿、轉外框、出 PDF、驗收）走另一套 print-prepress 工具（沒有隨這個 repo 附上）。括號內是出處（檔案＋日期，年份都是 2026）。
 
 ## 快速上手（照順序）
 
@@ -53,7 +53,9 @@ description: 操作 Adobe Illustrator 前呼叫（illustrator-bridge MCP、execu
 | 拿不到「某工作區域上的物件」 | 工作區域不是容器，物件全掛在圖層下 | 用 `get_artboard_items`（mm 座標＋uuid）；自己寫時拿 `artboardRect` 跟 `geometricBounds` 比，**Y 軸向上，`top > bottom`** |
 | `CoOA` 或 Illustrator 閃退 | 工作區域排到畫布外（畫布約 227 英寸見方、中心約 ±8191pt） | 自己算座標、先檢查範圍（一次建 70 個 1920px 就超出過） |
 | Illustrator 凍住十幾分鐘 | 上萬元素的一維陣列（讀寫是線性搜尋）；或逐一讀幾萬個物件 | 用陣列的陣列；先放時間上限；讀大量物件改抽樣＋`imageCapture` |
-| 跨文件複製卡死／位置偏掉 | 直接 duplicate 進別份文件的群組會卡死；跨文件 duplicate、貼進新文件都會位移 | 先 duplicate 到圖層再 move 進群組；複製後量 `visibleBounds` 再 `translate` |
+| 跨文件複製卡死／位置偏掉／`MRAP` | 直接 duplicate 進別份文件的群組會卡死；跨文件 duplicate、貼進新文件都會位移；新文件變成作用中後再對來源用 `getPageItemFromUuid` 會 MRAP | 先 duplicate 到圖層再 move 進群組；複製後量 `visibleBounds` 再 `translate`；先把來源設為作用中、抓好參照再複製 |
+| 影像描圖後 QR、Logo 鏤空被填實 | 影像描圖會吃掉小的內部鏤空 | QR 用自寫的描輪廓腳本重建成複合路徑，或改用向量來源；描完看渲染畫面 |
+| 目標圖層沒鎖，`pathItems.rectangle` 仍報 `Target layer cannot be modified` | 作用中圖層（`activeLayer`）是鎖定的那層，新物件會先經過它 | 先 `doc.activeLayer = 目標圖層` 再建立，做完切回原本那層 |
 | `MRAP`／`TNAC`／`Target layer cannot be modified` | 物件狀態異常、圖層鎖定或隱藏、隔離模式 | 立刻停手，請使用者處理；Live Pathfinder 之後要 `app.redraw()` 才讀得到選取（stroke-split/HANDOFF.md 09-27） |
 | `exportFile` 匯出的是別份文件 | 對非作用中文件 exportFile，輸出的是作用中文件 | 改用 `exportForScreens`（不切換使用者的文件），或複製到暫存文件再匯出 |
 | RGB 素材跑進 CMYK 印刷檔 | `create_artboards` 預設附加到作用中文件 | `target:"new_document"`＋`documentColorSpace:"RGB"` |
@@ -69,6 +71,7 @@ description: 操作 Adobe Illustrator 前呼叫（illustrator-bridge MCP、execu
 - **沒實測過的重運算**：先跑最小案例，指令碼裡放時間上限（`new Date().getTime()` 超過就 throw），Node 假 DOM 測不出速度問題。
 - **只要看畫面就不要逐一讀物件**：用 `take_snapshot`，或指令碼裡 `imageCapture`（解析度 ≥72）／`exportForScreens`；要向量又不想動 Illustrator，等使用者存檔後用 PyMuPDF 讀 .ai 的 PDF 頁。
 - **黑、加工版、外框字要看渲染結果**：K100 不代表印出來黑，外框字搜尋不到 → 輸出 PNG 讀像素或看畫面。
+- **使用者手改過的部分，不再跑會「清掉重畫」的建置指令碼**：它不知道有手改，會整塊蓋掉；那塊改以 .ai 為準，只往下游輸出。
 
 ## 工作守則（使用者明確要求）
 
@@ -77,6 +80,7 @@ description: 操作 Adobe Illustrator 前呼叫（illustrator-bridge MCP、execu
 3. **不要用指令碼搶滑鼠鍵盤**：他在同一台 Mac 上工作，點擊、按鍵、切視窗會打斷他。要操作 GUI 才能驗的（ScriptUI 版面、拖滑桿手感），請他自己操作，我在背景讀結果。
 4. **需求明確就整批做完再回報**：一步一問來回成本高。只有不可逆的破壞性操作、設計方向還沒定，才先問。建新文件不破壞任何東西，可直接跑；附加進他的工作檔前才先 `dryRun`。
 5. **刪檔前先列清單，等他明確同意**；不要自己刪（~/.claude/CLAUDE.md、print-prepress SKILL.md）。
+6. **同一份 .ai 同時只能一個人下指令**：bridge 一次跑一支、作用中文件會互搶。用多個子代理分工時，平行的是寫各張圖的版面程式、核對文案、找檔；執行與截圖排隊，或由主對話統一跑與驗收。
 
 ## 現成指令碼（`list_scripts` 看現況、`run_script` 執行；細節 `references/scripts.md`）
 
@@ -88,11 +92,15 @@ description: 操作 Adobe Illustrator 前呼叫（illustrator-bridge MCP、execu
 | `ai-cover-finish` | `print-prepress/scripts/ai_cover_finish.jsx`：封面複本嵌入、轉外框、出 PDF | ✅ 要 print-prepress 的 config.json |
 | `card-table` | `~/illustrator-scripts/CardTable.jsx`：卡片→CSV→批次生成 | ❌ 請使用者從選單跑 |
 | `create-expanded-artboards` | `~/Documents/Illustrator-Scripts/CreateExpandedArtboards.jsx`：每個選取物件建四邊外擴的工作區域（選取） | ✅ `EXPAND_AB_CONFIG`（1.2.1；`unit` 必填） |
+| `ai-cover-assemble` | `print-prepress/scripts/ai_cover_assemble.jsx`：單一書籍案的特例封面拼版，不是通用流程 | ✅ 同上 |
 | （沒登錄，給 `path`） | 專案 `_tools/*.jsx` | 「前面補 `var OUT, DOC`」改給 `vars` |
+
+可照抄的範本（多張版面建置、長圖切片、原位更新、Logo 交付包、PSD 轉灰階 TIFF、K 版顆粒）：`references/patterns.md`。
 
 ## 參考資料
 
 - `references/pitfalls.md`：完整錯誤對照表（含 ScriptUI、匯出讀取、閃退）
 - `references/bridge.md`：MCP 工具細節（含 check_document 每類的判定、run_script 的防護）、引擎內部行為、工作區域座標
 - `references/scripts.md`：每支指令碼的位置、呼叫方式、驗證狀態、測試方法、寫新 jsx 的規矩
-- `references/print.md`：特別色、白墨、黑、出血、轉外框時機、刀模、不印圖層
+- `references/print.md`：特別色、白墨、黑、出血、轉外框時機、刀模與完稿、不印圖層（交印流程本身見另一套 print-prepress 工具，沒有隨這個 repo 附上）
+- `references/patterns.md`：可重複使用的模式與範本位置、同一份 .ai 的分工

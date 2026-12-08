@@ -9,7 +9,7 @@
 | 送進去的 jsx 中文全變亂碼 | 暫存 jsx 沒帶 UTF-8 BOM | bridge 的 runner 已自動加 BOM，改 `src/runner.js` 時別拆掉 |
 | 回傳的中文名稱被吃掉或亂碼 | AppleScript ↔ stdout 的編碼問題 | 引擎回傳時把非 ASCII 全轉 `\uXXXX`，別拆掉；自己比對名稱時用 `escape(name)`，避免回傳本身干擾判斷 |
 | 外部 .jsx 的圖層名、字串變亂碼 | `$.evalFile` 對沒有 BOM 的檔是**看開頭猜編碼**：開頭就有中文會猜對，前段全是 ASCII 就不當 UTF-8 讀（11-15 實測，所以時好時壞） | 經 bridge 一律用 `run_script`（讀進 node 再送，不經 `$.evalFile`，有沒有 BOM 都對）。自己 eval 時三選一：檔頭補 BOM（grid-guides、StampTexture、GlyphParts、CardTable 都有 BOM，重寫後要補回）；`var f=new File(p); f.encoding="UTF-8"; f.open("r"); var s=f.read(); f.close(); eval(s);`（給沒有 BOM 的檔用）；或檔內中文寫 `\uXXXX` |
-| 正則把文字寫成一個字一行 | 正則字面值裡有裸的 U+2028／U+2029，舊引擎當成行終止符，`/\r\n\|\n\|⏎\|⏎/g` 變成含空分支的 `/\r\n\|\n\|\|/g` | 寫成 ` ` 跳脫，或只處理 `\r\n` 和 `\n`；不會報語法錯，只會生出爆版結果（~/illustrator-scripts/HANDOFF.md） |
+| 正則把文字寫成一個字一行 | 正則字面值裡有裸的 U+2028／U+2029（處理強制換行時很容易貼進去），舊引擎當成行終止符，`/\r\n\|\n\|<U+2028>\|<U+2029>/g` 變成含空分支的 `/\r\n\|\n\|\|/g`，匹配每個空字串位置 | 一律寫跳脫序列 `\u2028`、`\u2029`，或只處理 `\r\n` 和 `\n`；不會報語法錯，只會生出爆版結果。從別處複製範例時也要檢查有沒有夾帶裸字元（本表曾在這一格夾帶過一個）（~/illustrator-scripts/HANDOFF.md） |
 | 寫進文字框的換行不對 | Illustrator 的段落分隔是 `\r` | 寫入前把 `\r\n`、`\n`、U+2028、U+2029 換成 `\r`（src/jsx/engine.jsx `actionCardBuild`） |
 | 呼叫卡住，直到有人手動按掉 | `alert()`、`confirm()`、ScriptUI 視窗、Illustrator 自己的警告 | 通道內絕不開對話框；外部指令碼走 `run_script`（登錄為有介面的會拒絕執行）；1.1.0 起 Illustrator 自己的警告會被關掉；卡住時請使用者切過去按掉（README.md） |
 | 報錯，但東西其實改好了 | execute_jsx 的程式碼宣告了 `J`，蓋掉引擎的回傳函式 | 整段包 IIFE；報錯後先讀回狀態，別重跑（src/jsx/engine.jsx） |
@@ -17,6 +17,9 @@
 | AppleEvent 逾時（-1712） | 指令碼還在跑：全量重建插畫要 3 分鐘以上、2300 多個物件逐一比對位置、存檔關檔 | 等輸出檔出現或讀狀態，不要重送；預先設 `timeoutSeconds: 600`（print-prepress/references/pitfalls.md） |
 | 程式名稱找不到 | Illustrator 的程式名稱沒有年份，年份只在資料夾名（`/Applications/Adobe Illustrator 2026/Adobe Illustrator.app`） | AppleScript 用 bundle id `com.adobe.illustrator`（bridge 預設）或「Adobe Illustrator」（~/illustrator-scripts/README.md） |
 | 巢狀三元運算子算錯（顏色全偏紫） | ExtendScript 舊引擎的問題 | 一律改成 if |
+| 外部 .jsx 需要參數，但 `$.evalFile` 沒辦法帶 | `$.evalFile` 與 osascript 的 `do javascript` 都只吃一段字串 | 參數放進 `$.global.XXX_CONFIG` 再載入（grid-guides 的做法）；經 bridge 用 `run_script` 的 `params`（會在結束後還原全域變數）或 `vars` |
+| 多支 .jsx 想共用函式庫，`#include` 不能用 | `run_script` 一律不支援 `#include`／`#includepath` | 用 shell 把共用檔＋主程式串成單一 IIFE 檔再交給 `run_script`（`references/patterns.md`「多張版面的建置模式」） |
+| bridge 新加的工具在對話裡叫不到 | MCP 殼在對話開始時載入，工具清單不會熱更新 | 重開對話；舊對話的殼仍可搭配新引擎跑既有工具（11-15 實測） |
 | 整支 jsx 語法錯誤「保留字 'short' 使用不合法」 | ES3 的保留字：`short`、`int`、`char`、`float`、`double`、`long`、`byte`、`final`、`native`、`boolean`、`class`、`enum`、`static`… 不能當變數名 | 換名字（1.2.0 開發 check_document 時踩過）。引擎一處語法錯誤會讓所有工具都失敗 |
 
 ## 二、文件與狀態
@@ -32,6 +35,7 @@
 | 匯出完檔案變成「未存檔」 | 為了匯出切了圖層顯示又切回 | 回報裡講明；不要因此代存檔 |
 | 線稿、物件「不見了」 | 使用者存檔前自己刪掉或改了 | 不要假設上次畫的東西還在，先讀現況 |
 | 使用者原本的手改被蓋掉 | 重跑整包產生指令碼，或照自己上一版的認知覆寫 | 只動這次要改的物件；寫回前比對節點是否跟剛讀的一樣（使用者常同時手調，先 diff 節點再動） |
+| 建置指令碼重跑，整塊手改消失 | 「先清掉同名圖層／群組再重畫」的建置指令碼（`build_*.jsx` 類）不知道使用者後來手改過 | 使用者說他直接改了某塊，那塊就以 .ai 為準，**不再跑會清掉重畫的指令碼**，只從 .ai 往下游輸出；要再改用原位更新的寫法（12-07：包裝圖稿差點被 `build_package.jsx` 蓋掉） |
 
 ## 三、工作區域與座標
 
@@ -50,6 +54,9 @@
 | 症狀 | 原因 | 解法 |
 |---|---|---|
 | Illustrator 卡死 | 跨文件 duplicate 直接進別份文件的群組 | 先 duplicate 到圖層，再 move 進群組 |
+| 跨文件複製時 `getPageItemFromUuid` 報 `MRAP` | 新文件變成作用中之後，再對來源文件用 uuid 抓物件 | 先把來源文件設為作用中、抓好物件參照，再 duplicate 到新文件 |
+| 影像描圖後 QR、Logo 的鏤空被填實 | Illustrator 影像描圖會把小的內部鏤空吃掉，QR 尤其明顯 | QR 改用自己寫的描輪廓腳本（點陣讀格子→重建成複合路徑），或直接用向量來源重做；描完一定看渲染畫面比對 |
+| 混合物件（Blend）處理不了 | 混合物件不是一般路徑 | 用選單指令 `app.executeMenuCommand("Path Blend Expand")` 展開後再處理 |
 | 複製過去位置偏了 | 跨文件 duplicate 會自動平移；貼進新文件也會位移 | 複製後量 `visibleBounds`，再 `translate` 校正 |
 | 複製過去的回收標誌不顯示 | 舊檔裡它是遮色片點陣圖 | 換成向量版或重做 |
 | 改 `fillColor` 沒反應 | 矩形帶疊加外觀 | 換一個新矩形 |
@@ -75,8 +82,13 @@
 | `imageCapture` 圖糊 | 解析度太低 | 解析度 ≥72 |
 | pdftoppm／PyMuPDF 讀 .ai 只讀到警告文字 | 存 .ai 時沒勾「建立 PDF 相容檔案」 | 請 Illustrator 打開另存 PDF 再讀 |
 | 想讀向量又怕卡住 Illustrator | 經 Illustrator 讀大量路徑慢，也會撞到使用者 | 使用者存檔後用 PyMuPDF 直接讀 .ai 的 PDF 頁 |
+| 用 PyMuPDF 讀 .ai 出的圖，字形跟 Illustrator 畫面不一樣 | 上一列的做法適合**已轉外框的 Logo、色塊、幾何形狀**；檔裡還有**活文字、尤其明體類字形**時，PyMuPDF 算出來的字形與排列會跟 Illustrator 不同（實際發生過提案圖的上下排因此排錯） | 有活文字的檔要出圖就用 Illustrator 的 `imageCapture`（解析度 ≥72）或 `exportForScreens`；只取外框資料才用 PyMuPDF |
+| 只要拿 .ai 裡的外框做成 SVG，不想開 Illustrator | — | `pdftocairo -svg 檔.ai 輸出.svg`（.ai 要有 PDF 相容內容）。同樣只適合已轉外框的內容 |
 | 預覽圖把上光／燙銀層蓋成黑色 | 加工圖層跟著輸出 | 輸出預覽前暫時隱藏「標示（不印）」、上光範圍、燙銀黑稿、完成範圍等圖層 |
 | PNG24 透明區在檢視器裡是黑的 | 檢視器顯示方式 | 比對前先疊在白底上（print-prepress/references/verify.md） |
+| `saveMultipleArtboards` 存完，主檔沒有更新 | 這個選項只寫出各工作區域的分檔，不寫主檔 | 分檔存完再另外存一次主檔 |
+| 灰階 PNG 置入後不是只走 K 版 | 灰階 PNG 置入 Illustrator 會變成 Indexed，色版分配不可靠 | 只要 K 版的點陣（顆粒、線稿）做成 CMYK TIFF、C=M=Y=0，再用色彩增值疊上（`references/patterns.md` 六） |
+| 用 PIL 讀 PSD，顏色錯位或線稿不對 | PSD 內的合成預覽（merged image）可能是過期的；5 色版 CMYK 也會被讀錯（出現青色錯位） | 不用 PIL 直接開 PSD：讀可見圖層的色版與透明度（`references/patterns.md` 的 PSD 工具），讀完跟 Photoshop 畫面比對一次 |
 
 ## 六、效能與閃退
 

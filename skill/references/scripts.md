@@ -8,7 +8,7 @@
 - 用途：Müller-Brockmann 網格，在作用中工作區域產生版心、欄、網格場與基線網格；圖層「網格參考線」「基線網格」（可整層隱藏）。重跑會先刪同名舊圖層再重建。版心行數自動修正成「場數×每場行數＋場距空行」整除的值，並回報校正後的下邊距。
 - 無介面：`run_script` 名稱 `grid-guides`，`params` 是 `{ mTop, mBottom, mIn, mOut, leading, leadingUnit:"H"|"pt"|"mm", cols, colGutter, rows, gutterLines, drawCols, drawFields, drawBaselines }`（邊距與欄距 mm；1H＝0.25mm）。指令碼本身在無介面模式**沒有預設值**（缺欄位算出 NaN），登錄檔補了對話框的預設值（上 20、下 32、內 12、外 20、16H、2 欄、欄距 5、4 場、場距 1 行），只給要改的就好。指令碼**不會自己清 `$.global.GRID_CONFIG`**，留著的話使用者下次從選單跑會跳過對話框 → run_script 會還原（grid-guides.jsx 第 283 行）。
 - 狀態：07-05 在 Illustrator 30.6 實測通過；11-15 經 run_script 在暫存文件實測（`cols:3, rows:2` → 參考線 10 條、基線 61 條，0.36 秒）。檔案含 BOM，重寫後要補。
-- 副本在 `~/Documents/Illustrator-Scripts/grid-guides.jsx`（2026-11-15 補上），修改時兩邊同步。
+- 副本在 `~/Documents/Illustrator-Scripts/grid-guides.jsx`（2026-11-15 補上），修改時兩邊同步。登錄檔裡這支的 `menuCopy` 仍是 `null`（12-07 查），`list_scripts` 不會比對這份副本，改完自己 `cmp` 兩份。
 
 ### CardTable.jsx：卡片欄位表
 - 用途：選工作區域或物件 → 文字抓成 CSV＋「給AI.txt」提示語 → AI 續列 → 讀回表格，每列生成一張卡片、各佔一個新工作區域。只換文字，原卡不動，最多 500 筆（~/illustrator-scripts/README.md）。
@@ -18,7 +18,7 @@
 
 ### StampTexture.jsx：拓印／印章質感
 - 用途：選取的色塊（路徑、複合路徑、群組、文字）邊緣重新佈節點隨機位移＋內部鏤空小洞。文字自動外框；原件預設隱藏保留。三種風格：蓋印（預設）／拓印／輕微磨損（~/illustrator-scripts/README.md）。
-- 無介面：`run_script` 名稱 `stamp-texture`，`params` 是 `{ preset:0|1|2, unit:"mm"|"pt", spacing, amp, inset, smooth, bites, keepCorners, coverage, sizeMin, sizeMax, round, cluster, irregular, elong, angle, maxCount, mode:"hole"|"overlay", seed, keepOriginal }`（全部可省略）；作用在作用中文件的**選取**，所以要先選好物件（沒選取回 `error: 請先選取…`）。指令碼讀完會自己把 `STAMP_CONFIG` 清成 undefined（StampTexture.jsx 檔頭與第 61–63 行）。處理後的複合路徑沿用原名，原件隱藏在下面（11-15 實測）。
+- 無介面：`run_script` 名稱 `stamp-texture`，`params` 是 `{ preset:0|1|2, unit:"mm"|"pt", spacing, amp, inset, smooth, bites, keepCorners, coverage, sizeMin, sizeMax, round, cluster, irregular, elong, angle, maxCount, mode:"hole"|"overlay", seed, keepOriginal, chips, crumbs }`（全部可省略；`chips` 邊緣破碎、`crumbs` 邊緣碎屑，0–100、預設 0，三種風格的預設值不變）；作用在作用中文件的**選取**，所以要先選好物件（沒選取回 `error: 請先選取…`）。指令碼讀完會自己把 `STAMP_CONFIG` 清成 undefined（StampTexture.jsx 檔頭與第 61–63 行）。處理後的複合路徑沿用原名，原件隱藏在下面（11-15 實測）。
 - 狀態：09-30 使用者實際用過說「現在效果蠻好的」→ **三種風格的預設值沒被要求就不要動**。無介面四種風格、文字外框、巢狀群組、複合路徑等已實測；對話框版面與拖滑桿手感沒驗過。
 - 單次運算超過 30 秒會自己停下來並還原（README.md）。
 - 改外觀先用 `node ~/illustrator-scripts/tests/stamp-harness.js '[{"name":"out","which":"ref","cfg":{"preset":0}}]'`（假 DOM 輸出 SVG，`qlmanage -t` 轉 PNG 看），不用動 Illustrator；**效能一定要進 Illustrator 實測**。
@@ -41,13 +41,13 @@
 - 實測（11-15，暫存文件）：40×30mm 方塊給 mm 上 5／右 10／下 15／左 20 → 70×50mm、四邊各自對齊；群組以整體算；px 均等 12 → 寬高各＋24pt；中文物件名當工作區域名不亂碼；`$.evalFile` 讀檔中文訊息正確；設定用完已清。從選單跑的對話框**沒有實際點過**（只做語法檢查）。
 - 原本對話框的單位預選（`guessDefaultUnitIndex`）用數字對應 `rulerUnits`，實際永遠落到 px：這是原本的行為，沒改。
 
-## 印刷完稿（`~/print-prepress/`，還沒裝進 ~/.claude/skills）
+## 印刷完稿（`~/print-prepress/`，沒有隨這個 repo 附上）
 
 - 原本走 `bash scripts/run_adobe.sh illustrator <指令碼.jsx> <參數.json>`：合成 BOM＋PARAMS＋CONFIG＋lib.jsx，結果寫成 JSON 印出來；等待 7200 秒（scripts/run_adobe.sh）。同一支沒回來前不要再送（SKILL.md）。
 - 1.2.0 起 Illustrator 那兩支也登錄在 run_script（`ai-cover-finish`、`ai-cover-assemble`），照同樣方式組 PARAMS＋CONFIG＋lib.jsx。**還沒有 `config.json`**（只有 `config.example.json`）：先請使用者跑 `python3 ~/print-prepress/scripts/setup_server.py`，或用 `prepressConfig` 指定一份。
 - `ai_cover_finish.jsx`：參數 `{ source, out, artboards }`；原檔有未存修改就停；複製原檔 → 開複本 → 嵌入圖片（補回混合模式）→ 文字轉外框 → 出 PDF（出血無條件進位成整數 pt）→ 存回複本 .ai。回報看 `stillLinked`、`rgbImages`、`outlinedText`、`fonts`（references/cover.md）。**實測紀錄裡沒有這支**：11-04 已實測的清單只有 `ai_cover_assemble`，`ai_cover_finish` 是使用者質疑「為什麼要拼版」之後改寫的分享版，第一次用要當成未驗證、在複本上看結果。11-15 經 run_script 在暫存封面（1 個文字框＋1 張 CMYK 連結圖）跑過一次：轉外框 1、嵌入 1、出血 3.18mm、PDF 與 .ai 複本都寫出來；**複本會留在 Illustrator 開著並變成作用中文件**（指令碼不關它），之後的工具會作用在複本上。
 - `ai_cover_assemble.jsx`：封面／書背／封底拼成一張完稿，是單一書籍案的特例，**待使用者確認刪除**。實測過：對該案封面重跑＝與手工完稿位置一致。
-- 列 Illustrator 的 PDF 預設集：`app.PDFPresetsList`（SKILL.md）。
+- 列 Illustrator 的 PDF 預設集：`app.PDFPresetsList`（print-prepress SKILL.md）。
 
 ## 專案裡可重用的指令碼
 
@@ -57,7 +57,7 @@
 |---|---|---|---|
 | `export-ai.jsx` | 把 `NN-子項[-說明]` 工作區域用 `exportForScreens` 匯出透明 PNG＋`list.txt` | `vars: { OUT, DOC }` | 不會切換使用者的文件與工作區域；沒有 `NN-` 前綴的不匯出，可用 `ALIAS` 對應使用者自己取的名稱 |
 | `read-artboard.jsx` | 讀一個工作區域的可見形狀 → JSON（左上原點、y 向下、由下往上輸出） | `vars: { DOC, AB, OUT }` | 沒包 IIFE、頂層用 `i` 的版本：外層別用 i／j；讀出的 Logo 填色不可靠，一律指定顏色 |
-| `update-ai.jsx` | 在既有 .ai 裡依名稱原位替換／新增素材 | 定義 `ROOT`、`DOCNAME`、`NAMES` 後，UTF-8 讀檔再 eval（檔案沒有 BOM 時） | **原位更新的範本寫法** |
+| `update-ai.jsx` | 在既有 .ai 裡依名稱原位替換／新增素材 | `run_script` 給 `path`＋`vars: { ROOT, DOCNAME, NAMES }`（node 讀檔，沒有 BOM 也不亂碼）；舊做法是 UTF-8 讀檔再 eval | **原位更新的範本寫法**，拆解見 `references/patterns.md` |
 | `build-ai.jsx` | SVG 匯入新檔、換成全域色票、一個素材一個工作區域 | 定義 `ROOT` 等變數，UTF-8 讀檔再 eval | 重跑會另開新檔並覆寫同名 .ai，違反原位更新守則，改用 update 類；全量重建 3 分鐘以上，設 timeoutSeconds 600 |
 
 ## Glyphs → Illustrator 的做法（字型案常用）
@@ -69,9 +69,12 @@
 
 ## 寫新 .jsx 的規矩
 
-1. 存檔帶 UTF-8 BOM。
-2. 一開始就做無介面模式：`$.global.XXX_CONFIG` 有值就跳過對話框與所有 alert，錯誤改 return 或 throw（grid-guides、StampTexture、GlyphParts 都是這樣）。
-3. 重運算放時間上限，超過就停下並還原（StampTexture 30 秒）；資料用陣列的陣列。
-4. 交付時複製到 `~/Documents/Illustrator-Scripts/`，之後兩邊同步。
-5. 大改前在 `versions/` 存一份；`HANDOFF.md` 記進度與測法。
-6. 要附到 Notion：Notion 不收 `.jsx`，壓成 zip；改版後附件不會自己更新。
+1. 存檔帶 UTF-8 BOM：使用者從選單或 `$.evalFile` 執行時，沒有 BOM 的檔中文可能亂碼。
+2. 一開始就做無介面模式：`$.global.XXX_CONFIG` 有值就跳過對話框與所有 alert，錯誤改 return 或 throw（grid-guides、StampTexture、GlyphParts 都是這樣）。`$.evalFile` 沒辦法帶參數，全域設定物件是唯一的傳參方式；讀完就清掉，免得使用者下次從選單跑時跳過對話框。
+3. 抓文件用 `app.documents.getByName()`，不要靠 `activeDocument`；要用 `exportFile` 時先 `activate()` 那份文件（`exportFile` 只認作用中文件）。
+4. 多支共用函式時寫成「共用檔＋各張主程式」，用 shell 串成單一 IIFE 再跑（`run_script` 不支援 `#include`）；重跑先清掉自己上一輪產生的子圖層。範本見 `references/patterns.md`。
+5. 版型一致、只換文字或圖片的大量物件（例：同版型 5 張選書介紹圖），先考慮 Illustrator 的 Variables／Datasets 用 CSV 灌，用法查 `adobe-illustrator-scripting` 技能；需要排版判斷的才自己寫建置程式。
+6. 重運算放時間上限，超過就停下並還原（StampTexture 30 秒）；資料用陣列的陣列。
+7. 交付時複製到 `~/Documents/Illustrator-Scripts/`，之後兩邊同步。
+8. 大改前在 `versions/` 存一份；`HANDOFF.md` 記進度與測法。
+9. 要附到 Notion：Notion 不收 `.jsx`，壓成 zip；改版後附件不會自己更新。

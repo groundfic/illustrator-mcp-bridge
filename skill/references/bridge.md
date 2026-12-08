@@ -1,6 +1,6 @@
 # illustrator-bridge：工具細節與內部行為
 
-依據：`~/illustrator-bridge` 1.2.0 的 `src/`、`scripts/registry.json`、`tests/`（2026-11-15 讀取與實測，Illustrator 30.x）。以程式碼為準；數字是實測值。
+依據：`~/illustrator-bridge` 1.2.1 的 `src/`、`scripts/registry.json`、`tests/`（2026-11-15 讀取與實測，Illustrator 30.x；12-07 核對 `package.json` 與 `src/index.js` 的 `SERVER_VERSION` 都是 1.2.1）。以程式碼為準；數字是實測值。文中標「1.2.0」「1.1.0」的是該功能開始出現的版本。
 
 ## 架構
 
@@ -12,6 +12,7 @@ Claude Code ──stdio── src/index.js（MCP 殼）── src/runner.js（�
 - **刻意不走 UXP**：Illustrator UXP 的 artboard API 不完整；`tell application id "com.adobe.illustrator" → do javascript (POSIX file …)` 驅動 ExtendScript，DOM 功能全可用、零安裝。
 - 註冊為 user scope MCP `illustrator-bridge`（見 README「安裝」）；以下路徑以 clone 在 `~/illustrator-bridge` 為例。
 - 第一次用要開權限：系統設定 → 隱私權與安全性 → 自動化 → 終端機底下勾「Adobe Illustrator」；錯誤 -1743 就是這個（src/runner.js）。
+- 改了 bridge、加了新工具之後要**重開對話**才叫得到新工具：MCP 殼在對話開始時載入；舊對話的殼仍可搭配新引擎跑既有工具（11-15 實測）。
 
 ## runner.js 做的事（改 bridge 時別拆掉）
 
